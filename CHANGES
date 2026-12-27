@@ -1,5 +1,11 @@
 Complete List of Changes From 5.1
 
+JamesC1/toDebian-01
+
+Deprecating K&R C.  Reformatting for c23.  Removing duplication.
+
+
+
 (Note: this change list is cobbled together from various sources, and only
 lightly edited.)
 
