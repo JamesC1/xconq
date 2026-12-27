@@ -22,15 +22,17 @@ typedef unsigned short unshort;
 #define FALSE (0)
 #endif
 
+/*  These definitons break stdlib.h
 #define abs(x) (((x) < 0) ? (0 - (x)) : (x))
 
 #define min(x,y) (((x) < (y)) ? (x) : (y))
 
 #define max(x,y) (((x) > (y)) ? (x) : (y))
+*/
 
 #define between(lo,n,hi) ((lo) <= (n) && (n) <= (hi))
 
-#define flip_coin() (random(257) % 2)
+#define flip_coin() (randomMax(257) % 2)
 
 #define avg(a,b) (((a) + (b)) / 2)
 
@@ -66,12 +68,16 @@ extern char *xconqlib;
 
 extern char *copy_string(), *read_line();
 extern void init_random();
-#define RANDOM(m) random(m)
+#define RANDOM(m) randomMax(m)
 void recenter();
 #ifdef UNIX
+#if 0  /* debian 13: errors about a conflicting system definition */
 extern char *malloc();
+#else
+void *malloc(long unsigned int);
+#endif
 extern char *getenv();
-#endif UNIX
+#endif /* UNIX */
 extern int unwrap();
 
 #ifndef DEBUG 

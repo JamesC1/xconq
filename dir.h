@@ -27,7 +27,7 @@
 
 #define DIRCHARS "ulnbhy"
 
-#define random_dir() (random(NUMDIRS))
+#define random_dir() (randomMax(NUMDIRS))
 
 #define for_all_directions(dir)  for (dir = 0; dir < NUMDIRS; ++dir)
 

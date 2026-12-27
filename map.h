@@ -123,3 +123,9 @@ extern World world;
 extern bool midturnrestore;  /* game restored in middle of turn */
 
 extern unsigned char mark;
+
+/* Functions that make sense only within a world. */
+
+int distance(int x1, int y1, int x2, int y2);
+int find_dir(int dx, int dy);
+

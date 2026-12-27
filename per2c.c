@@ -11,6 +11,9 @@
 #include "config.h"
 #include "misc.h"
 #include "period.h"
+#include "util.h"
+#include <stdlib.h>
+#include <string.h>
 
 /* Declarations for variables set in the period file. */
 
@@ -28,11 +31,19 @@ char *unames[MAXUNAMES];
 
 int Debug = FALSE;
 
+/* declarations for a modern compiler */
+void print_period();
+void print_utypes();
+void print_rtypes();
+void print_ttypes();
+void print_snames();
+void print_unames();
+
 /* Very simple main program. We do need to soak up the first line of the *
 /* period description, which is almost certainly a mapfile header. */
 /* Any argument will enable debugging prints in the period reader. */
 
-main(argc, argv)
+int main(argc, argv)
 int argc;
 char *argv[];
 {
@@ -50,7 +61,7 @@ char *argv[];
     exit(0);
 }
 
-print_period()
+void print_period()
 {
     printf("#include \"config.h\"\n");
     printf("#include \"period.h\"\n");
@@ -71,7 +82,7 @@ print_period()
 	   period.leavemap, period.repairscale);
 }
 
-print_utypes()
+void print_utypes()
 {
     int u, t, u2, r;
 
@@ -234,7 +245,7 @@ print_utypes()
     printf("};\n");
 }
 
-print_rtypes()
+void print_rtypes()
 {
     int r;
 
@@ -250,7 +261,7 @@ print_rtypes()
     }
 }
 
-print_ttypes()
+void print_ttypes()
 {
     int t;
 
@@ -266,7 +277,7 @@ print_ttypes()
     printf("};\n");
 }
 
-print_snames()
+void print_snames()
 {
     int i;
 
@@ -280,7 +291,7 @@ print_snames()
     }
 }
 
-print_unames()
+void print_unames()
 {
     int i;
 
@@ -294,39 +305,5 @@ print_unames()
     }
 }
 
-/* Read a line and save it away.  This routine should be used sparingly, */
-/* since the malloced space is never freed. */
+/* Now using the read_line, copy_string, and case_panic from util.c */
 
-char *
-read_line(fp)
-FILE *fp;
-{
-    char tmp[BUFSIZE], *line;
-
-    fgets(tmp, BUFSIZE-1, fp); tmp[strlen(tmp)-1] = '\0';
-    line = (char *) malloc(strlen(tmp)+2);
-    strcpy(line, tmp);
-    return line;
-}
-
-char *
-copy_string(str)
-char *str;
-{
-    char *rslt;
-
-    rslt = (char *) malloc(strlen(str)+1);
-    strcpy(rslt, str);
-    return rslt;
-}
-
-/* This little routine goes at the end of all case statements on internal */
-/* data that shouldn't go out of bounds.  We want a core dump to debug. */
-
-case_panic(str, var)
-char *str;
-int var;
-{
-    fprintf(stderr, "Panic! Unknown %s %d\n", str, var);
-    abort();
-}

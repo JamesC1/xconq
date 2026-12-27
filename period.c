@@ -18,6 +18,22 @@
 #include "period.h"
 #include "side.h"
 #include "unit.h"
+#include "util.h"
+#include <stdlib.h>
+#include <string.h>
+
+/* Forward declarations to satisfy a modern compier (GCC 14.2.0) */
+void read_period(FILE *fp);
+void init_words();
+int lookup_symbol(char *str);
+void clear_period();
+int get_token(FILE *fp);
+void execute_word(void (*fn)(), int args);
+void check_period_numbers();
+void push_word();
+void push_value();
+void print_stack();
+void push_iota_vec(int n);
 
 /* Cute little macro from the MG people.  It computes an offset of the slot */
 /* "m" from the beginning of structure type "t". */
@@ -84,7 +100,7 @@ typedef struct dict {
     int wtype;         /* type of word (1-d set, string set, etc) */
     int nargs;         /* how much to pull from the stack */
     union {
-        int (*code)(); /* pointer to a C function */
+        void (*code)(); /* pointer to a C function */
         int offset;    /* for offsets into structures */
         Obj value;     /* a "default" value used sometimes */
     } f;
@@ -102,7 +118,22 @@ bool mustbenew = TRUE;  /* flag for an efficiency hack during init */
 int numwords;          /* number of words presently in dictionary */
 int top = 0;           /* index to the top of the stack */
 
-int push_value();      /* predeclare to cover some forward refs */
+/* ditto: more forward declarations to satisfy GCC */
+void print_object(Obj obj, bool newline);
+void set_0d_n(Obj n, int offset);
+void set_1d_s(Obj s, Obj i, int offset);
+void set_1d_n(Obj n, Obj i, int offset);
+void set_1d_t(Obj n, Obj i, int offset);
+void set_2d(Obj n, Obj i1, Obj i2, int offset);
+void print_object2(Obj obj, bool newline);
+void print_object(Obj obj, bool newline);
+void arg_error_1d(char *msg, Obj a, Obj b);
+void arg_error_2d(char *msg, Obj a, Obj b, Obj c);
+void add_side_name(Obj a1);
+void add_unit_name(Obj a1);
+void begin_notes();
+void _print_object2(FILE *fp, Obj obj, bool newline);
+
 
 /* Read a period section of an already-opened mapfile. */
 /* The debug prints are very important for debugging period files - they */
@@ -112,7 +143,7 @@ int push_value();      /* predeclare to cover some forward refs */
 
 int line;
 
-read_period(fp)
+void read_period(fp)
 FILE *fp;
 {
     int extension, endsym, si;
@@ -125,7 +156,7 @@ FILE *fp;
     if (extension == 0) {
 	clear_period();
     }
-    line=2;
+    int line=2;
     while (get_token(pfp)) {
 	if (Debug) {
 	    print_object(curobj, FALSE);
@@ -176,8 +207,9 @@ FILE *fp;
 /* Execution is straightforward, but we need to know how many arguments each */
 /* C function expects. */
 
-execute_word(fn, args)
-int (*fn)(), args;
+void execute_word(fn, args)
+void (*fn)();
+int args;
 {
     if (fn == NULL) abort();
     switch (args) {
@@ -210,7 +242,7 @@ int (*fn)(), args;
 /* is terminated by whitespace (i.e. state machine is a bunch of looping */
 /* states with only other transitions to and from NIL). */
 
-get_token(fp)
+int get_token(fp)
 FILE *fp;
 {
     bool minus;
@@ -295,10 +327,10 @@ FILE *fp;
 /* words later on as requested.  The "mustbenew" flag enables/disables redef */
 /* checks.  Return address of new word. as a convenience. */
 
-add_word(word, type, args, fn)
+int add_word(word, type, args, fn)
 char *word;
 int type, args;
-int (*fn)();
+void (*fn)();      /* execute_word does nothing with the alleged return value */
 {
     int sym;
 
@@ -322,7 +354,7 @@ int (*fn)();
 /* Look up a symbol in the (not so small) dictionary.  DO NOT add it if not */
 /* found - don't want any screwups to be compounded by feeble DWIM efforts. */
 
-lookup_symbol(str)
+int lookup_symbol(str)
 char *str;
 {
     int i;
@@ -335,7 +367,7 @@ char *str;
 
 /* Put the current word on the stack, checking for overflow first. */
 
-push_word()
+void push_word()
 {
     if (top < STACKSIZE) {
 	stack[top++] = curobj;
@@ -354,7 +386,7 @@ push_word()
 /* Used by all names and characters of units and resources - necessary */
 /* because we can't define individual distinct C codes for each type. */
 
-push_value()
+void push_value()
 {
     if (top < STACKSIZE) {
 	stack[top++] = words[curobj.v.sym].f.value;
@@ -367,7 +399,7 @@ push_value()
 
 /* Generic number pusher. */
 
-push_number(n)
+void push_number(n)
 int n;
 {
     if (top < STACKSIZE) {
@@ -385,7 +417,7 @@ int n;
 /* then filling in a few numbers that *must* have reasonable values for the */
 /* program to work.  A couple are convenience values, such as "nukehit". */
 
-clear_period()
+void clear_period()
 {
     char *base;
     int i, u, u2, r, t, tmp1, tmp2;
@@ -462,14 +494,14 @@ clear_period()
 /* Random side and unit names must be cleared separately by explicit cmd, */
 /* since periods don't always want to define their own. */
 
-clear_side_names() {  period.numsnames = 0;  }
+void clear_side_names() {  period.numsnames = 0;  }
 
-clear_unit_names() {  period.numunames = 0;  }
+void clear_unit_names() {  period.numunames = 0;  }
 
 /* Words that set the contents of arrays are polymorphic in that they can */
 /* do array-like assignments as well as single value assignment. */
 
-set_0d_n(n, offset)
+void set_0d_n(n, offset)
 Obj n;
 int offset;
 {
@@ -481,7 +513,7 @@ int offset;
 
 #define s1ds(s,i) (*((char **)((char *)((char *)&(utypes[i])) + offset)) = s)
 
-set_1d_s(s, i, offset)
+void set_1d_s(s, i, offset)
 Obj s, i;
 int offset;
 {
@@ -504,7 +536,7 @@ int offset;
 
 #define s1d(n,i) (*((short *)((char *)((char *)&(utypes[i])) + offset)) = n)
 
-set_1d_n(n, i, offset)
+void set_1d_n(n, i, offset)
 Obj n, i;
 int offset;
 {
@@ -529,7 +561,7 @@ int offset;
 
 #define s1dt(n,i) (*((short *)((char *)((char *)&(ttypes[i])) + offset)) = n)
 
-set_1d_t(n, i, offset)
+void set_1d_t(n, i, offset)
 Obj n, i;
 int offset;
 {
@@ -553,7 +585,7 @@ int offset;
 /* Dump the offending values and leave - any attempt to keep going will */
 /* probably screw things up and maybe cause a core dump. */
 
-arg_error_1d(msg, a, b)
+void arg_error_1d(msg, a, b)
 char *msg;
 Obj a, b;
 {
@@ -568,7 +600,7 @@ Obj a, b;
 
 #define s2d(n,i,j) (*((short *)((char *)((char *)&(utypes[j]))+offset+2*i))=n)
 
-set_2d(n, i1, i2, offset)
+void set_2d(n, i1, i2, offset)
 Obj n, i1, i2;
 int offset;
 {
@@ -630,7 +662,7 @@ int offset;
 
 /* Dump the offending values and die. */
 
-arg_error_2d(msg, a, b, c)
+void arg_error_2d(msg, a, b, c)
 char *msg;
 Obj a, b, c;
 {
@@ -650,7 +682,7 @@ Obj a, b, c;
 
 /* Build an arbitrary integer vector using [ ] words. */
 
-start_vector()
+void start_vector()
 {
     stack[top].type = STR;
     stack[top++].v.str = "start-vector";  /* check overflow? */
@@ -660,7 +692,7 @@ start_vector()
 /* number of words from the stack.  The basic scheme scans the stack for */
 /* for a non-integer or stack bottom, then builds a vector at that point. */
 
-finish_vector()
+void finish_vector()
 {
     int i, bot, size;
 
@@ -687,28 +719,28 @@ finish_vector()
 /* Assign a value to a variable, basically.  Actually, we're defining a new */
 /* word and filling its value slot. */
 
-set_define(a1, a2)
+void set_define(a1, a2)
 Obj a1, a2;
 {
     words[add_word(a2.v.str, VV, 0, NULL)].f.value = a1;
 }
 
-push_true() { push_number(TRUE); }
+void push_true() { push_number(TRUE); }
 
-push_false() { push_number(FALSE); }
+void push_false() { push_number(FALSE); }
 
-push_nothing() { push_number(NOTHING); }
+void push_nothing() { push_number(NOTHING); }
 
 /* Things that don't fit in with all the "short" slots. */
 
-set_periodname(a1) Obj a1; { period.name = a1.v.str; }
+void set_periodname(a1) Obj a1; { period.name = a1.v.str; }
 
-set_fontname(a1) Obj a1; { period.fontname = a1.v.str; }
+void set_fontname(a1) Obj a1; { period.fontname = a1.v.str; }
 
 /* Add a new type of unit.  All args must be strings, but after the defn, */
 /* both char and full name may be used as normal words. */
 
-define_utype(a1, a2, a3)
+void define_utype(a1, a2, a3)
 Obj a1, a2, a3;
 {
     Obj obj;
@@ -735,7 +767,7 @@ Obj a1, a2, a3;
 
 /* Add a new type of resource (similar to adding unit type). */
  
-define_rtype(a1, a2, a3)
+void define_rtype(a1, a2, a3)
 Obj a1, a2, a3;
 {
     Obj obj;
@@ -760,7 +792,7 @@ Obj a1, a2, a3;
 /* only full name may be used as a normal word. (Since most terrain chars */
 /* seem to conflict with various important chars in this language.) */
 
-define_ttype(a1, a2, a3)
+void define_ttype(a1, a2, a3)
 Obj a1, a2, a3;
 {
     Obj obj;
@@ -783,15 +815,15 @@ Obj a1, a2, a3;
 
 /* Push vector of all types of objects for various classes. */
 
-push_u_vec() { push_iota_vec(period.numutypes); }
+void push_u_vec() { push_iota_vec(period.numutypes); }
 
-push_r_vec() { push_iota_vec(period.numrtypes); }
+void push_r_vec() { push_iota_vec(period.numrtypes); }
 
-push_t_vec() { push_iota_vec(period.numttypes); }
+void push_t_vec() { push_iota_vec(period.numttypes); }
 
 /* Simulate the "iota" operator of APL; push a vector of consecutive ints. */
 
-push_iota_vec(n)
+void push_iota_vec(n)
 int n;
 {
     int i;
@@ -804,7 +836,7 @@ int n;
 
 /* Add the string into the array of random side names. */
 
-add_side_name(a1)
+void add_side_name(a1)
 Obj a1;
 {
     snames[period.numsnames++] = a1.v.str;
@@ -812,7 +844,7 @@ Obj a1;
 
 /* Add the string into the array of random unit names. */
 
-add_unit_name(a1)
+void add_unit_name(a1)
 Obj a1;
 {
     unames[period.numunames++] = a1.v.str;
@@ -822,7 +854,7 @@ Obj a1;
 /* strings or whatever.  This version limits commentary to about 8 pages, */
 /* which should be more than enough. */
 
-begin_notes()
+void begin_notes()
 {
     char *line;
     int i = 0;
@@ -838,7 +870,7 @@ begin_notes()
 
 /* Print the whole stack, attempting to fit it all on one line (hah!). */
 
-print_stack()
+void print_stack()
 {
     int i;
 
@@ -856,21 +888,22 @@ print_stack()
 /* Ah, the joys of polymorphism.  Gotta print each type out differently. */
 /* I suppose it's better than not knowing what the types of things are... */
 
-print_object(obj, newline)
+
+void print_object(obj, newline)
 Obj obj;
 bool newline;
 {
   _print_object2(stdout, obj, newline);
 }
 
-print_object2(obj, newline)
+void print_object2(obj, newline)
 Obj obj;
 bool newline;
 {
   _print_object2(stderr, obj, newline);
 }
 
-_print_object2(fp, obj, newline)
+void _print_object2(fp, obj, newline)
 FILE *fp;
 Obj obj;
 bool newline;
@@ -899,7 +932,7 @@ bool newline;
 /* Build the initial dictionary.  At the end of this file, to eliminate need */
 /* for a zillion function declarations! */
 
-init_words()
+void init_words()
 {
     numwords = 0;
     mustbenew = FALSE;   /* efficiency hack */
@@ -1047,7 +1080,7 @@ init_words()
 /* of strange behavior and core dumps.  It's a little more friendly to only */
 /* exit at the end of the tests, so all the mistakes can be found at once. */
 
-check_period_numbers()
+void check_period_numbers()
 {
     bool failed = FALSE, movers = FALSE, makers = FALSE;
     int u1, u2, t1, t2;

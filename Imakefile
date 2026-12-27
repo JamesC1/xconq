@@ -66,7 +66,7 @@ XAPPLRESDIR=$(XCONQLIB)
 ## Normally this is (should be) the standard X bin directory.  Modify
 ## if necessary.
 
-XCONQBIN=$(HOME)/bin.sparc
+XCONQBIN=$(HOME)/.local/bin
 
 
 ## If your system uses different curses libs, change them here
@@ -89,7 +89,7 @@ CRMODE= #-DUSECRMODE
 ## If your system does not have bcopy(), comment out the next line (memcpy
 ## will be used instead.
 
-BCOPY= -DBCOPY
+# BCOPY= -DBCOPY  # man page says it's legacy
 
 
 ## If your system does not have the select() system call, comment out the
@@ -167,7 +167,7 @@ clean::
 ## ******* PERIODS ***********************
 
 ## Per2C objects
-POBJS = per2c.o period.o
+POBJS = per2c.o period.o util.o
 SingleProgramTarget(per2c, $(POBJS),,)
 
 .per.c:
@@ -179,6 +179,10 @@ lib/$(PERIOD).c:: per2c
 standard.c: per2c lib/$(PERIOD).c
 	$(RM) $@
 	$(LN) lib/$(PERIOD).c $@
+
+depend:: standard.c
+	$(MAKE) standard.c
+
 
 clean::
 	$(RM) standard.c lib/$(PERIOD).c

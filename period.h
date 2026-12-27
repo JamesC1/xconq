@@ -232,3 +232,7 @@ extern Rtype rtypes[];
 extern Ttype ttypes[];
 
 extern char *snames[], *unames[];
+
+/* Definitions added to satisfy modern compilers of per2c */
+void read_period(FILE *fp);
+

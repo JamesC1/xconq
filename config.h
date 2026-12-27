@@ -17,7 +17,7 @@
 
 #ifndef XCONQLIB
 #define XCONQLIB "lib"
-#endif  XCONQLIB
+#endif /* XCONQLIB */
 
 
 

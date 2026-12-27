@@ -1774,3 +1774,61 @@ int x0, y0, dist, (*fn)();
 	}
     }
 }
+
+
+/* Computing distance in a hexagonal system is a little peculiar, since it's */
+/* sometimes just delta x or y, and other times is the sum.  Basically there */
+/* are six ways to compute distance, depending on the hextant we're in. */
+
+int distance(x1, y1, x2, y2)
+int x1, y1, x2, y2;
+{
+    int dx = x2 - x1, dy = y2 - y1;
+
+/*** (UK) insert -> ***/
+    if (dx==0 && dy==0 ) return 0;
+/*** <- insert ***/
+    dx = (dx < 0 ? (dx < 0 - world.width / 2 ? world.width + dx : dx)
+	         : (dx > world.width / 2 ? dx - world.width : dx));
+    if (dx >= 0) {
+	if (dy >= 0) {
+	    return (dx + dy);
+	} else if ((0 - dy) <= dx) {
+	    return dx;
+	} else {
+	    return (0 - dy);
+	}
+    } else {
+	if (dy <= 0) {
+	    return (0 - (dx + dy));
+	} else if (dy <= (0 - dx)) {
+	    return (0 - dx);
+	} else {
+	    return dy;
+	}
+    }
+}
+
+
+/* Convert any vector into a direction (not necessarily the closest one). */
+/* Fail horribly on zero vectors. */
+
+int find_dir(dx, dy)
+int dx, dy;
+{
+  dx = (dx < 0 ? (dx < 0 - world.width / 2 ? world.width + dx : dx)
+	: (dx > world.width / 2 ? dx - world.width : dx));
+  if (dx < 0) {
+    if (dy < 0) return SW;
+	if (dy == 0) return WEST;
+    return NW;
+  } else if (dx == 0) {
+    if (dy > 0) return NE;
+    if (dy == 0) abort();
+    return SW;
+  } else {
+    if (dy < 0) return SE;
+    if (dy == 0) return EAST;
+    return NE;
+  }
+}

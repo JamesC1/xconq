@@ -8,6 +8,14 @@
 #include "misc.h"
 #include "dir.h"
 #include "map.h"
+#include "util.h"
+#include <string.h>
+#include <stdlib.h>
+#include <time.h>
+
+#ifdef UNIX
+  # include <unistd.h>
+#endif
 
 #ifndef DEBUG 
 char *procedure_executing[PROCSTACKSIZE], *routine_executing;
@@ -21,10 +29,11 @@ int dirx[] = DIRX, diry[] = DIRY;  /* arrays for dir-to-delta conversion */
 
 /* This generates a file name in wherever xconq keeps its assorted files. */
 
-make_pathname(path, name, extn, pathbuf)
+int make_pathname(path, name, extn, pathbuf)
 char *path, *name, *extn, *pathbuf;
 {
 #ifdef UNIX
+  return
     sprintf(pathbuf, "%s%s%s%s%s",
 	    ((path && strlen(path) > 0) ? path : ""),
 	    ((path && strlen(path) > 0) ? "/" : ""),
@@ -36,47 +45,37 @@ char *path, *name, *extn, *pathbuf;
 
 /* Remove a saved game from the system. */
 
-remove_saved_game()
+int remove_saved_game()
 {
 #ifdef UNIX
+  return
     unlink(SAVEFILE);
 #endif /* UNIX */
 }
 
-/* Random number handling is important to game but terrible/nonexistent */
-/* in some systems.  Do it ourselves and hope it's better... */
-
-long randstate;           /* The random state *must* be at least 32 bits. */
-
-/* Seed can come from elsewhere, for repeatability.  Otherwise, it comes */
-/* the current time, scaled to a point where 32-bit arithmetic won't */
-/* overflow.  Pid is not so good, usually a smaller range of values. */
-
 void init_random(seed)
 int seed;
 {
+
     if (seed >= 0) {
-	randstate = seed;
+	srandom(seed);
     } else {
 #ifdef UNIX
-	randstate = (time((long *) 0) % 100000L);
+	srandom(time(NULL));
 #endif /* UNIX */
     }
 }
 
-/* Numbers lifted from Numerical Recipes, p. 198. */
-/* Arithmetic must be 32-bit. */
-
-random(m)
-int m;
+int randomMax(int max)
 {
-    randstate = (8121 * randstate + 28411) % 134456L;
-    return ((m * randstate) / 134456L);
+  return random() % max;
 }
+
+/* now using the random() from stdlib */
 
 /* Percentage probability, with bounds checking. */
 
-probability(prob)
+int probability(prob)
 int prob;
 {
     if (prob <= 0) return FALSE;
@@ -113,61 +112,7 @@ char *str;
     return rslt;
 }
 
-/* Computing distance in a hexagonal system is a little peculiar, since it's */
-/* sometimes just delta x or y, and other times is the sum.  Basically there */
-/* are six ways to compute distance, depending on the hextant we're in. */
-
-distance(x1, y1, x2, y2)
-int x1, y1, x2, y2;
-{
-    int dx = x2 - x1, dy = y2 - y1;
-
-/*** (UK) insert -> ***/
-    if (dx==0 && dy==0 ) return 0;
-/*** <- insert ***/
-    dx = (dx < 0 ? (dx < 0 - world.width / 2 ? world.width + dx : dx)
-	         : (dx > world.width / 2 ? dx - world.width : dx));
-    if (dx >= 0) {
-	if (dy >= 0) {
-	    return (dx + dy);
-	} else if ((0 - dy) <= dx) {
-	    return dx;
-	} else {
-	    return (0 - dy);
-	}
-    } else {
-	if (dy <= 0) {
-	    return (0 - (dx + dy));
-	} else if (dy <= (0 - dx)) {
-	    return (0 - dx);
-	} else {
-	    return dy;
-	}
-    }
-}
-
-/* Convert any vector into a direction (not necessarily the closest one). */
-/* Fail horribly on zero vectors. */
-
-find_dir(dx, dy)
-int dx, dy;
-{
-  dx = (dx < 0 ? (dx < 0 - world.width / 2 ? world.width + dx : dx)
-	: (dx > world.width / 2 ? dx - world.width : dx));
-  if (dx < 0) {
-    if (dy < 0) return SW;
-	if (dy == 0) return WEST;
-    return NW;
-  } else if (dx == 0) {
-    if (dy > 0) return NE;
-    if (dy == 0) abort();
-    return SW;
-  } else {
-    if (dy < 0) return SE;
-    if (dy == 0) return EAST;
-    return NE;
-  }
-}
+/* distance and find_dir are now in map.c because they need a world */
 
 /* Given a number, figure out what suffix should go with it. */
 /* Note the use of static storage (to save a little mallocing) */
@@ -215,7 +160,7 @@ char *word;
 /* Get a *numeric* index into a string (more useful than ptr to xconq). */
 /* Return -1 on failed search. */
 
-iindex(ch, str)
+int iindex(ch, str)
 char ch, *str;
 {
     int i;
@@ -228,7 +173,7 @@ char ch, *str;
 /* This little routine goes at the end of all switch statements on internal */
 /* data values.  We want a core dump to debug. */
 
-case_panic(str, var)
+void case_panic(str, var)
 char *str;
 int var;
 {
