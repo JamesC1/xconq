@@ -2,7 +2,7 @@
 *.o
 /save
 /standard.c
-/lib/standard.c
+/lib/*.c
 /per2c
 /bin
 /xconq
