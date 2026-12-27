@@ -63,21 +63,10 @@ extern char spbuf[], tmpbuf[], version[];
 /*** (UK) insert -> ***/
 extern char tmpbuf2[];
 /*** <- insert ***/ 
-extern char *plural_form(), *copy_string(), *read_line();
 extern char *xconqlib;
 
-extern char *copy_string(), *read_line();
-extern void init_random();
 #define RANDOM(m) randomMax(m)
 void recenter();
-#ifdef UNIX
-#if 0  /* debian 13: errors about a conflicting system definition */
-extern char *malloc();
-#else
-void *malloc(long unsigned int);
-#endif
-extern char *getenv();
-#endif /* UNIX */
 extern int unwrap();
 
 #ifndef DEBUG 

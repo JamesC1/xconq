@@ -29,8 +29,7 @@ int dirx[] = DIRX, diry[] = DIRY;  /* arrays for dir-to-delta conversion */
 
 /* This generates a file name in wherever xconq keeps its assorted files. */
 
-int make_pathname(path, name, extn, pathbuf)
-char *path, *name, *extn, *pathbuf;
+int make_pathname(char *path, char *name, char *extn, char *pathbuf)
 {
 #ifdef UNIX
   return
@@ -53,30 +52,28 @@ int remove_saved_game()
 #endif /* UNIX */
 }
 
-void init_random(seed)
-int seed;
+void init_random(int seed)
 {
 
     if (seed >= 0) {
-	srandom(seed);
+	srand(seed);
     } else {
 #ifdef UNIX
-	srandom(time(NULL));
+	srand(time(NULL));
 #endif /* UNIX */
     }
 }
 
 int randomMax(int max)
 {
-  return random() % max;
+  return rand() % max;
 }
 
 /* now using the random() from stdlib */
 
 /* Percentage probability, with bounds checking. */
 
-int probability(prob)
-int prob;
+int probability(int prob)
 {
     if (prob <= 0) return FALSE;
     if (prob >= 100) return TRUE;
@@ -87,8 +84,7 @@ int prob;
 /* since the malloced space is never freed. */
 
 char *
-read_line(fp)
-FILE *fp;
+read_line(FILE *fp)
 {
     char tmp[BUFSIZE], *line;
 
@@ -102,8 +98,7 @@ FILE *fp;
 /* Copy to new-allocated space.  Again, the new space is never freed. */
 
 char *
-copy_string(str)
-char *str;
+copy_string(char *str)
 {
     char *rslt;
 
@@ -118,8 +113,7 @@ char *str;
 /* Note the use of static storage (to save a little mallocing) */
 
 char *
-ordinal(n)
-int n;
+ordinal(int n)
 {
     char *suff;
 
@@ -142,8 +136,7 @@ int n;
 /* There should probably be a test for when to add "es" instead of "s". */
 
 char *
-plural_form(word)
-char *word;
+plural_form(char *word)
 {
     char endch = ' ', nextend = ' ';
 
@@ -160,8 +153,7 @@ char *word;
 /* Get a *numeric* index into a string (more useful than ptr to xconq). */
 /* Return -1 on failed search. */
 
-int iindex(ch, str)
-char ch, *str;
+int iindex(char ch, char *str)
 {
     int i;
 
@@ -173,9 +165,7 @@ char ch, *str;
 /* This little routine goes at the end of all switch statements on internal */
 /* data values.  We want a core dump to debug. */
 
-void case_panic(str, var)
-char *str;
-int var;
+void case_panic(char *str, int var)
 {
     fprintf(stderr, "Panic! Unknown %s %d\n", str, var);
     abort();
@@ -185,8 +175,7 @@ int var;
 #ifdef I_WANT_A_BAD_SQRT
 
 /* crude integer square root */
-int isqrt(i)
-int i;
+int isqrt(int i)
 {
   int sqrt = i / 2;
   
@@ -198,8 +187,7 @@ int i;
 }
 #else
 
-int isqrt(i) /* Contributed by Bruce Fast */
-int i;
+int isqrt(int i) /* Contributed by Bruce Fast */
 {
 int j,k;
 

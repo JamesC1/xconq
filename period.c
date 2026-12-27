@@ -21,6 +21,7 @@
 #include "util.h"
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 /* Forward declarations to satisfy a modern compier (GCC 14.2.0) */
 void read_period(FILE *fp);
@@ -28,20 +29,12 @@ void init_words();
 int lookup_symbol(char *str);
 void clear_period();
 int get_token(FILE *fp);
-void execute_word(void (*fn)(), int args);
 void check_period_numbers();
 void push_word();
 void push_value();
 void print_stack();
 void push_iota_vec(int n);
 
-/* Cute little macro from the MG people.  It computes an offset of the slot */
-/* "m" from the beginning of structure type "t". */
-
-#define OFFSET(t,m) ((char *) &(((t *) 0)->m) - ((char *) ((t *) 0)))
-#define VOFFSET(t,m) ((char *) (((t *) 0)->m) - ((char *) ((t *) 0)))
-
-/* The "dictionary" is a symbol table, thus needs to be large enough to hold */
 /* all pre-defined symbols, as well as those added during execution. */
 /* There are about 200 predefined words. */
 
@@ -93,21 +86,33 @@ typedef struct a_obj {
     } v;               /* value is pretty sizeable because of vector values */
 } Obj;
 
+/* The casts for arity change will be horrible.  Smooth them a bit with typedefs */
+typedef void (*DictCode)(...);
+
 /* The dictionary interfaces words to C functions. */
+
+typedef union dictPayload {
+        DictCode code; /* pointer to a C function with an unknown number of arguments */
+        int offset;    /* for offsets into structures */
+        Obj value;     /* a "default" value used sometimes */
+} DictPayload;
 
 typedef struct dict {
     char *name;        /* a word of the language */
     int wtype;         /* type of word (1-d set, string set, etc) */
     int nargs;         /* how much to pull from the stack */
-    union {
-        void (*code)(); /* pointer to a C function */
-        int offset;    /* for offsets into structures */
-        Obj value;     /* a "default" value used sometimes */
-    } f;
+    DictPayload f;
 } Dict;
 
 Dict words[DICTSIZE];  /* the dictionary itself */
 
+/* Cute little macro from the MG people.  It computes an offset of the slot */
+/* "m" from the beginning of structure type "t". */
+
+#define OFFSET(t,m) (DictPayload){.offset = ((char *) &(((t *) 0)->m) - ((char *) ((t *) 0)))}
+#define VOFFSET(t,m) (DictPayload){.offset = ((char *) (((t *) 0)->m) - ((char *) ((t *) 0)))}
+
+/* The "dictionary" is a symbol table, thus needs to be large enough to hold */
 Obj stack[STACKSIZE];  /* the evaluation stack */
 Obj curobj;           /* the current word (used in weird way) */
 
@@ -133,7 +138,7 @@ void add_side_name(Obj a1);
 void add_unit_name(Obj a1);
 void begin_notes();
 void _print_object2(FILE *fp, Obj obj, bool newline);
-
+void execute_word(DictCode, int args);
 
 /* Read a period section of an already-opened mapfile. */
 /* The debug prints are very important for debugging period files - they */
@@ -143,8 +148,7 @@ void _print_object2(FILE *fp, Obj obj, bool newline);
 
 int line;
 
-void read_period(fp)
-FILE *fp;
+void read_period(FILE *fp)
 {
     int extension, endsym, si;
 
@@ -207,9 +211,7 @@ FILE *fp;
 /* Execution is straightforward, but we need to know how many arguments each */
 /* C function expects. */
 
-void execute_word(fn, args)
-void (*fn)();
-int args;
+void execute_word(DictCode fn, int args)
 {
     if (fn == NULL) abort();
     switch (args) {
@@ -242,8 +244,7 @@ int args;
 /* is terminated by whitespace (i.e. state machine is a bunch of looping */
 /* states with only other transitions to and from NIL). */
 
-int get_token(fp)
-FILE *fp;
+int get_token(FILE *fp)
 {
     bool minus;
     char ch, str[BUFSIZE];
@@ -327,10 +328,7 @@ FILE *fp;
 /* words later on as requested.  The "mustbenew" flag enables/disables redef */
 /* checks.  Return address of new word. as a convenience. */
 
-int add_word(word, type, args, fn)
-char *word;
-int type, args;
-void (*fn)();      /* execute_word does nothing with the alleged return value */
+int add_word_f(char *word, int type, int args, DictPayload f)
 {
     int sym;
 
@@ -342,7 +340,7 @@ void (*fn)();      /* execute_word does nothing with the alleged return value */
 	words[numwords].name = word;
 	words[numwords].wtype = type;
 	words[numwords].nargs = args;
-	words[numwords].f.code = fn;
+	words[numwords].f   = f;
 	numwords++;
 	return (numwords - 1);
     } else {
@@ -351,11 +349,15 @@ void (*fn)();      /* execute_word does nothing with the alleged return value */
     }
 }
 
+int add_word(char *word, int type, int args, DictCode fn)
+{
+    return add_word_f(word, type, args, (DictPayload){.code=fn});
+}
+
 /* Look up a symbol in the (not so small) dictionary.  DO NOT add it if not */
 /* found - don't want any screwups to be compounded by feeble DWIM efforts. */
 
-int lookup_symbol(str)
-char *str;
+int lookup_symbol(char *str)
 {
     int i;
 
@@ -399,8 +401,7 @@ void push_value()
 
 /* Generic number pusher. */
 
-void push_number(n)
-int n;
+void push_number(int n)
 {
     if (top < STACKSIZE) {
 	stack[top].type = INT;
@@ -501,9 +502,7 @@ void clear_unit_names() {  period.numunames = 0;  }
 /* Words that set the contents of arrays are polymorphic in that they can */
 /* do array-like assignments as well as single value assignment. */
 
-void set_0d_n(n, offset)
-Obj n;
-int offset;
+void set_0d_n(Obj n, int offset)
 {
     *((short *) ((char *) ((char *) &period) + offset)) = n.v.num;
 }
@@ -513,9 +512,7 @@ int offset;
 
 #define s1ds(s,i) (*((char **)((char *)((char *)&(utypes[i])) + offset)) = s)
 
-void set_1d_s(s, i, offset)
-Obj s, i;
-int offset;
+void set_1d_s(Obj s, Obj i, int offset)
 {
     int z;
 
@@ -536,9 +533,7 @@ int offset;
 
 #define s1d(n,i) (*((short *)((char *)((char *)&(utypes[i])) + offset)) = n)
 
-void set_1d_n(n, i, offset)
-Obj n, i;
-int offset;
+void set_1d_n(Obj n, Obj i, int offset)
 {
     int z;
 
@@ -561,9 +556,7 @@ int offset;
 
 #define s1dt(n,i) (*((short *)((char *)((char *)&(ttypes[i])) + offset)) = n)
 
-void set_1d_t(n, i, offset)
-Obj n, i;
-int offset;
+void set_1d_t(Obj n, Obj i, int offset)
 {
     int z;
 
@@ -585,9 +578,7 @@ int offset;
 /* Dump the offending values and leave - any attempt to keep going will */
 /* probably screw things up and maybe cause a core dump. */
 
-void arg_error_1d(msg, a, b)
-char *msg;
-Obj a, b;
+void arg_error_1d(char *msg, Obj a, Obj b)
 {
     fprintf(stderr, "Error in array setting: %s\n", msg);
     print_object2(a, TRUE);
@@ -600,9 +591,7 @@ Obj a, b;
 
 #define s2d(n,i,j) (*((short *)((char *)((char *)&(utypes[j]))+offset+2*i))=n)
 
-void set_2d(n, i1, i2, offset)
-Obj n, i1, i2;
-int offset;
+void set_2d(Obj n, Obj i1, Obj i2, int offset)
 {
     int z, zz;
 
@@ -662,9 +651,7 @@ int offset;
 
 /* Dump the offending values and die. */
 
-void arg_error_2d(msg, a, b, c)
-char *msg;
-Obj a, b, c;
+void arg_error_2d(char *msg, Obj a, Obj b, Obj c)
 {
     fprintf(stderr, "Error in array setting (%d): %s\n",line,  msg);
     print_object2(a, TRUE);
@@ -719,8 +706,7 @@ void finish_vector()
 /* Assign a value to a variable, basically.  Actually, we're defining a new */
 /* word and filling its value slot. */
 
-void set_define(a1, a2)
-Obj a1, a2;
+void set_define(Obj a1, Obj a2)
 {
     words[add_word(a2.v.str, VV, 0, NULL)].f.value = a1;
 }
@@ -733,15 +719,14 @@ void push_nothing() { push_number(NOTHING); }
 
 /* Things that don't fit in with all the "short" slots. */
 
-void set_periodname(a1) Obj a1; { period.name = a1.v.str; }
+void set_periodname(Obj a1) { period.name = a1.v.str; }
 
-void set_fontname(a1) Obj a1; { period.fontname = a1.v.str; }
+void set_fontname(Obj a1) { period.fontname = a1.v.str; }
 
 /* Add a new type of unit.  All args must be strings, but after the defn, */
 /* both char and full name may be used as normal words. */
 
-void define_utype(a1, a2, a3)
-Obj a1, a2, a3;
+void define_utype(Obj a1, Obj a2, Obj a3)
 {
     Obj obj;
 
@@ -767,8 +752,7 @@ Obj a1, a2, a3;
 
 /* Add a new type of resource (similar to adding unit type). */
  
-void define_rtype(a1, a2, a3)
-Obj a1, a2, a3;
+void define_rtype(Obj a1, Obj a2, Obj a3)
 {
     Obj obj;
 
@@ -792,8 +776,7 @@ Obj a1, a2, a3;
 /* only full name may be used as a normal word. (Since most terrain chars */
 /* seem to conflict with various important chars in this language.) */
 
-void define_ttype(a1, a2, a3)
-Obj a1, a2, a3;
+void define_ttype(Obj a1, Obj a2, Obj a3)
 {
     Obj obj;
 
@@ -823,8 +806,7 @@ void push_t_vec() { push_iota_vec(period.numttypes); }
 
 /* Simulate the "iota" operator of APL; push a vector of consecutive ints. */
 
-void push_iota_vec(n)
-int n;
+void push_iota_vec(int n)
 {
     int i;
 
@@ -836,16 +818,14 @@ int n;
 
 /* Add the string into the array of random side names. */
 
-void add_side_name(a1)
-Obj a1;
+void add_side_name(Obj a1)
 {
     snames[period.numsnames++] = a1.v.str;
 }
 
 /* Add the string into the array of random unit names. */
 
-void add_unit_name(a1)
-Obj a1;
+void add_unit_name(Obj a1)
 {
     unames[period.numunames++] = a1.v.str;
 }
@@ -889,24 +869,17 @@ void print_stack()
 /* I suppose it's better than not knowing what the types of things are... */
 
 
-void print_object(obj, newline)
-Obj obj;
-bool newline;
+void print_object(Obj obj, bool newline)
 {
   _print_object2(stdout, obj, newline);
 }
 
-void print_object2(obj, newline)
-Obj obj;
-bool newline;
+void print_object2(Obj obj, bool newline)
 {
   _print_object2(stderr, obj, newline);
 }
 
-void _print_object2(fp, obj, newline)
-FILE *fp;
-Obj obj;
-bool newline;
+void _print_object2(FILE *fp, Obj obj, bool newline)
 {
     int i;
 
@@ -936,140 +909,140 @@ void init_words()
 {
     numwords = 0;
     mustbenew = FALSE;   /* efficiency hack */
-    add_word("[", FN, 0, start_vector);
-    add_word("]", FN, 0, finish_vector);
-    add_word("true", FN, 0, push_true);
-    add_word("false", FN, 0, push_false);
-    add_word("define", FN, 2, set_define);
-    add_word("period-name", FN, 1, set_periodname);
-    add_word("font-name", FN, 1, set_fontname);
-    add_word("utype", FN, 3, define_utype);
-    add_word("rtype", FN, 3, define_rtype);
-    add_word("ttype", FN, 3, define_ttype);
-    add_word("u*", FN, 0, push_u_vec);
-    add_word("r*", FN, 0, push_r_vec);
-    add_word("t*", FN, 0, push_t_vec);
-    add_word("nothing", FN, 0, push_nothing);
-    add_word("dark", T1, 2, OFFSET(Ttype, dark));
-    add_word("nuked", T1, 2, OFFSET(Ttype, nuked));
-    add_word("max-alt", T1, 2, OFFSET(Ttype, maxalt));
-    add_word("min-alt", T1, 2, OFFSET(Ttype, minalt));
-    add_word("max-wet", T1, 2, OFFSET(Ttype, maxwet));
-    add_word("min-wet", T1, 2, OFFSET(Ttype, minwet));
-    add_word("default-terrain", P0, 1, OFFSET(Period, defaultterrain));
-    add_word("edge-terrain", P0, 1, OFFSET(Period, edgeterrain));
-    add_word("alt-roughness", P0, 1, OFFSET(Period, altroughness));
-    add_word("wet-roughness", P0, 1, OFFSET(Period, wetroughness));
-    add_word("machine-advantage", P0, 1, OFFSET(Period, machineadvantage));
-    add_word("icon-name", S1, 2, OFFSET(Utype, bitmapname));
-    add_word("neutral", U1, 2, OFFSET(Utype, isneutral));
-    add_word("territory", U1, 2, OFFSET(Utype, territory));
-    add_word("can-disband", U1, 2, OFFSET(Utype, disband));
-    add_word("efficiency", P0, 1, OFFSET(Period, efficiency));
-    add_word("country-size", P0, 1, OFFSET(Period, countrysize));
-    add_word("country-min-distance", P0, 1, OFFSET(Period, mindistance));
-    add_word("country-max-distance", P0, 1, OFFSET(Period, maxdistance));
-    add_word("first-unit", P0, 1, OFFSET(Period, firstutype));
-    add_word("first-product", P0, 1, OFFSET(Period, firstptype));
-    add_word("in-country", U1, 2, OFFSET(Utype, incountry));
-    add_word("density", U1, 2, OFFSET(Utype, density));
-    add_word("named", U1, 2, OFFSET(Utype, named));
-    add_word("already-seen", U1, 2, OFFSET(Utype, alreadyseen));
-    add_word("favored", U2, 3, VOFFSET(Utype, favored));
-    add_word("stockpile", U2, 3, VOFFSET(Utype, stockpile));
-    add_word("known-radius", P0, 1, OFFSET(Period, knownradius));
-    add_word("spy-chance", P0, 1, OFFSET(Period, spychance));
-    add_word("spy-quality", P0, 1, OFFSET(Period, spyquality));
-    add_word("leave-map", P0, 1, OFFSET(Period, leavemap));
-    add_word("repair-scale", P0, 1, OFFSET(Period, repairscale));
-    add_word("revolt", U1, 2, OFFSET(Utype, revolt));
-    add_word("surrender", U1, 2, OFFSET(Utype, surrender));
-    add_word("siege", U1, 2, OFFSET(Utype, siege));
-    add_word("attrition", U2, 3, VOFFSET(Utype, attrition));
-    add_word("attrition-damage", U1, 2, OFFSET(Utype, attdamage));
-    add_word("attrition-message", S1, 2, OFFSET(Utype, attritionmsg));
-    add_word("accident", U2, 3, VOFFSET(Utype, accident));
-    add_word("accident-message", S1, 2, OFFSET(Utype, accidentmsg));
-    add_word("make", U2, 3, VOFFSET(Utype, make));
-    add_word("maker", U1, 2, OFFSET(Utype, maker));
-    add_word("occupant-produce", U1, 2, OFFSET(Utype, occproduce));
-    add_word("startup", U1, 2, OFFSET(Utype, startup));
-    add_word("research", U1, 2, OFFSET(Utype, research));
-    add_word("research-contrib", U2, 3, VOFFSET(Utype, research_contrib));
-    add_word("to-make", U2, 3, VOFFSET(Utype, tomake));
-    add_word("repair", U2, 3, VOFFSET(Utype, repair));
-    add_word("produce", U2, 3, VOFFSET(Utype, produce));
-    add_word("productivity", U2, 3, VOFFSET(Utype, productivity));
-    add_word("storage", U2, 3, VOFFSET(Utype, storage));
-    add_word("consume", U2, 3, VOFFSET(Utype, consume));
-    add_word("in-length", U2, 3, VOFFSET(Utype, inlength));
-    add_word("out-length", U2, 3, VOFFSET(Utype, outlength));
-    add_word("transfer", U2, 3, VOFFSET(Utype, transfer));
-    add_word("consume-as-occupant", U1, 2, OFFSET(Utype, consume_as_occupant));
-    add_word("survival", U1, 2, OFFSET(Utype, survival));
-    add_word("starve-message", S1, 2, OFFSET(Utype, starvemsg));
-    add_word("speed", U1, 2, OFFSET(Utype, speed));
-    add_word("moves", U2, 3, VOFFSET(Utype, moves));
-    add_word("terraform", U2, 3, VOFFSET(Utype, terraform));
-    add_word("random-move", U2, 3, VOFFSET(Utype, randommove));
-    add_word("to-move", U2, 3, VOFFSET(Utype, tomove));
-    add_word("capacity", U2, 3, VOFFSET(Utype, capacity));
-    add_word("hold-volume", U1, 2, OFFSET(Utype, holdvolume));
-    add_word("volume", U1, 2, OFFSET(Utype, volume));
-    add_word("enter-time", U2, 3, VOFFSET(Utype, entertime));
-    add_word("leave-time", U2, 3, VOFFSET(Utype, leavetime));
+    add_word("[", FN, 0, (DictCode)start_vector);
+    add_word("]", FN, 0, (DictCode)finish_vector);
+    add_word("true", FN, 0, (DictCode)push_true);
+    add_word("false", FN, 0, (DictCode)push_false);
+    add_word("define", FN, 2, (DictCode)set_define);
+    add_word("period-name", FN, 1, (DictCode)set_periodname);
+    add_word("font-name", FN, 1, (DictCode)set_fontname);
+    add_word("utype", FN, 3, (DictCode)define_utype);
+    add_word("rtype", FN, 3, (DictCode)define_rtype);
+    add_word("ttype", FN, 3, (DictCode)define_ttype);
+    add_word("u*", FN, 0, (DictCode)push_u_vec);
+    add_word("r*", FN, 0, (DictCode)push_r_vec);
+    add_word("t*", FN, 0, (DictCode)push_t_vec);
+    add_word("nothing", FN, 0, (DictCode)push_nothing);
+    add_word_f("dark", T1, 2, OFFSET(Ttype, dark));
+    add_word_f("nuked", T1, 2, OFFSET(Ttype, nuked));
+    add_word_f("max-alt", T1, 2, OFFSET(Ttype, maxalt));
+    add_word_f("min-alt", T1, 2, OFFSET(Ttype, minalt));
+    add_word_f("max-wet", T1, 2, OFFSET(Ttype, maxwet));
+    add_word_f("min-wet", T1, 2, OFFSET(Ttype, minwet));
+    add_word_f("default-terrain", P0, 1, OFFSET(Period, defaultterrain));
+    add_word_f("edge-terrain", P0, 1, OFFSET(Period, edgeterrain));
+    add_word_f("alt-roughness", P0, 1, OFFSET(Period, altroughness));
+    add_word_f("wet-roughness", P0, 1, OFFSET(Period, wetroughness));
+    add_word_f("machine-advantage", P0, 1, OFFSET(Period, machineadvantage));
+    add_word_f("icon-name", S1, 2, OFFSET(Utype, bitmapname));
+    add_word_f("neutral", U1, 2, OFFSET(Utype, isneutral));
+    add_word_f("territory", U1, 2, OFFSET(Utype, territory));
+    add_word_f("can-disband", U1, 2, OFFSET(Utype, disband));
+    add_word_f("efficiency", P0, 1, OFFSET(Period, efficiency));
+    add_word_f("country-size", P0, 1, OFFSET(Period, countrysize));
+    add_word_f("country-min-distance", P0, 1, OFFSET(Period, mindistance));
+    add_word_f("country-max-distance", P0, 1, OFFSET(Period, maxdistance));
+    add_word_f("first-unit", P0, 1, OFFSET(Period, firstutype));
+    add_word_f("first-product", P0, 1, OFFSET(Period, firstptype));
+    add_word_f("in-country", U1, 2, OFFSET(Utype, incountry));
+    add_word_f("density", U1, 2, OFFSET(Utype, density));
+    add_word_f("named", U1, 2, OFFSET(Utype, named));
+    add_word_f("already-seen", U1, 2, OFFSET(Utype, alreadyseen));
+    add_word_f("favored", U2, 3, VOFFSET(Utype, favored));
+    add_word_f("stockpile", U2, 3, VOFFSET(Utype, stockpile));
+    add_word_f("known-radius", P0, 1, OFFSET(Period, knownradius));
+    add_word_f("spy-chance", P0, 1, OFFSET(Period, spychance));
+    add_word_f("spy-quality", P0, 1, OFFSET(Period, spyquality));
+    add_word_f("leave-map", P0, 1, OFFSET(Period, leavemap));
+    add_word_f("repair-scale", P0, 1, OFFSET(Period, repairscale));
+    add_word_f("revolt", U1, 2, OFFSET(Utype, revolt));
+    add_word_f("surrender", U1, 2, OFFSET(Utype, surrender));
+    add_word_f("siege", U1, 2, OFFSET(Utype, siege));
+    add_word_f("attrition", U2, 3, VOFFSET(Utype, attrition));
+    add_word_f("attrition-damage", U1, 2, OFFSET(Utype, attdamage));
+    add_word_f("attrition-message", S1, 2, OFFSET(Utype, attritionmsg));
+    add_word_f("accident", U2, 3, VOFFSET(Utype, accident));
+    add_word_f("accident-message", S1, 2, OFFSET(Utype, accidentmsg));
+    add_word_f("make", U2, 3, VOFFSET(Utype, make));
+    add_word_f("maker", U1, 2, OFFSET(Utype, maker));
+    add_word_f("occupant-produce", U1, 2, OFFSET(Utype, occproduce));
+    add_word_f("startup", U1, 2, OFFSET(Utype, startup));
+    add_word_f("research", U1, 2, OFFSET(Utype, research));
+    add_word_f("research-contrib", U2, 3, VOFFSET(Utype, research_contrib));
+    add_word_f("to-make", U2, 3, VOFFSET(Utype, tomake));
+    add_word_f("repair", U2, 3, VOFFSET(Utype, repair));
+    add_word_f("produce", U2, 3, VOFFSET(Utype, produce));
+    add_word_f("productivity", U2, 3, VOFFSET(Utype, productivity));
+    add_word_f("storage", U2, 3, VOFFSET(Utype, storage));
+    add_word_f("consume", U2, 3, VOFFSET(Utype, consume));
+    add_word_f("in-length", U2, 3, VOFFSET(Utype, inlength));
+    add_word_f("out-length", U2, 3, VOFFSET(Utype, outlength));
+    add_word_f("transfer", U2, 3, VOFFSET(Utype, transfer));
+    add_word_f("consume-as-occupant", U1, 2, OFFSET(Utype, consume_as_occupant));
+    add_word_f("survival", U1, 2, OFFSET(Utype, survival));
+    add_word_f("starve-message", S1, 2, OFFSET(Utype, starvemsg));
+    add_word_f("speed", U1, 2, OFFSET(Utype, speed));
+    add_word_f("moves", U2, 3, VOFFSET(Utype, moves));
+    add_word_f("terraform", U2, 3, VOFFSET(Utype, terraform));
+    add_word_f("random-move", U2, 3, VOFFSET(Utype, randommove));
+    add_word_f("to-move", U2, 3, VOFFSET(Utype, tomove));
+    add_word_f("capacity", U2, 3, VOFFSET(Utype, capacity));
+    add_word_f("hold-volume", U1, 2, OFFSET(Utype, holdvolume));
+    add_word_f("volume", U1, 2, OFFSET(Utype, volume));
+    add_word_f("enter-time", U2, 3, VOFFSET(Utype, entertime));
+    add_word_f("leave-time", U2, 3, VOFFSET(Utype, leavetime));
 /*** (UK) insert -> ***/
-    add_word("free-move", U2, 3, VOFFSET(Utype, freemove));
-    add_word("see-range-in-transport", U2, 3, VOFFSET(Utype, transportseerange));
+    add_word_f("free-move", U2, 3, VOFFSET(Utype, freemove));
+    add_word_f("see-range-in-transport", U2, 3, VOFFSET(Utype, transportseerange));
 /*** <- insert ***/
-    add_word("bridge", U2, 3, VOFFSET(Utype, bridge));
-    add_word("alter-mobility", U2, 3, VOFFSET(Utype, mobility));
-    add_word("see-best", U1, 2, OFFSET(Utype, seebest));
-    add_word("see-worst", U1, 2, OFFSET(Utype, seeworst));
-    add_word("see-range", U1, 2, OFFSET(Utype, seerange));
-    add_word("visibility", U1, 2, OFFSET(Utype, visibility));
-    add_word("conceal", U2, 3, VOFFSET(Utype, conceal));
-    add_word("always-seen", U1, 2, OFFSET(Utype, seealways));
-    add_word("all-seen", P0, 1, OFFSET(Period, allseen));
-    add_word("hp", U1, 2, OFFSET(Utype, hp));
-    add_word("max-quality", U1, 2, OFFSET(Utype, maxquality));
-    add_word("skill-effect", U1, 2, OFFSET(Utype, skillf));
-    add_word("discipline-effect", U1, 2, OFFSET(Utype, disciplinef));
-    add_word("crippled", U1, 2, OFFSET(Utype, crippled));
-    add_word("hit", U2, 3, VOFFSET(Utype, hit));
-    add_word("neutrality", P0, 1, OFFSET(Period, neutrality));
-    add_word("defense", U2, 3, VOFFSET(Utype, defense));
-    add_word("damage", U2, 3, VOFFSET(Utype, damage));
+    add_word_f("bridge", U2, 3, VOFFSET(Utype, bridge));
+    add_word_f("alter-mobility", U2, 3, VOFFSET(Utype, mobility));
+    add_word_f("see-best", U1, 2, OFFSET(Utype, seebest));
+    add_word_f("see-worst", U1, 2, OFFSET(Utype, seeworst));
+    add_word_f("see-range", U1, 2, OFFSET(Utype, seerange));
+    add_word_f("visibility", U1, 2, OFFSET(Utype, visibility));
+    add_word_f("conceal", U2, 3, VOFFSET(Utype, conceal));
+    add_word_f("always-seen", U1, 2, OFFSET(Utype, seealways));
+    add_word_f("all-seen", P0, 1, OFFSET(Period, allseen));
+    add_word_f("hp", U1, 2, OFFSET(Utype, hp));
+    add_word_f("max-quality", U1, 2, OFFSET(Utype, maxquality));
+    add_word_f("skill-effect", U1, 2, OFFSET(Utype, skillf));
+    add_word_f("discipline-effect", U1, 2, OFFSET(Utype, disciplinef));
+    add_word_f("crippled", U1, 2, OFFSET(Utype, crippled));
+    add_word_f("hit", U2, 3, VOFFSET(Utype, hit));
+    add_word_f("neutrality", P0, 1, OFFSET(Period, neutrality));
+    add_word_f("defense", U2, 3, VOFFSET(Utype, defense));
+    add_word_f("damage", U2, 3, VOFFSET(Utype, damage));
 /*** (UK) change -> ***/
-    add_word("counterable", U1, 2, OFFSET(Utype, counterable));
-    add_word("can-counter", U1, 2, OFFSET(Utype, cancounter));
+    add_word_f("counterable", U1, 2, OFFSET(Utype, counterable));
+    add_word_f("can-counter", U1, 2, OFFSET(Utype, cancounter));
 /*** was:
-    add_word("can-counter", U1, 2, OFFSET(Utype, counterable));
+    add_word_f("can-counter", U1, 2, OFFSET(Utype, counterable));
 *** <- change ***/
-    add_word("area-radius", U1, 2, OFFSET(Utype, arearadius));
-    add_word("nuke-hit", P0, 1, OFFSET(Period, nukehit));
-    add_word("self-destruct", U1, 2, OFFSET(Utype, selfdestruct));
-    add_word("combat-time", U1, 2, OFFSET(Utype, hittime));
-    add_word("counterattack", P0, 1, OFFSET(Period, counterattack));
-    add_word("capturemoves", P0, 1, OFFSET(Period, capturemoves));
-    add_word("capture", U2, 3, VOFFSET(Utype, capture));
-    add_word("guard", U2, 3, VOFFSET(Utype, guard));
-    add_word("protect", U2, 3, VOFFSET(Utype, protect));
-    add_word("changes-side", U1, 2, OFFSET(Utype, changeside));
-    add_word("retreat", U1, 2, OFFSET(Utype, retreat));
-    add_word("hits-with", U2, 3, VOFFSET(Utype, hitswith));
-    add_word("hit-by", U2, 3, VOFFSET(Utype, hitby));
-    add_word("destroy-message", S1, 2, OFFSET(Utype, destroymsg));
-    add_word("clear-side-names", FN, 0, clear_side_names);
-    add_word("clear-unit-names", FN, 0, clear_unit_names);
-    add_word("sname", FN, 1, add_side_name);
-    add_word("uname", FN, 1, add_unit_name);
-    add_word("begin{notes}", FN, 0, begin_notes);
-    add_word("print", FN, 0, print_stack);
-    add_word("attack-worth", U1, 2, OFFSET(Utype, attack_worth));
-    add_word("defense-worth", U1, 2, OFFSET(Utype, defense_worth));
-    add_word("explore-worth", U1, 2, OFFSET(Utype, explore_worth));
-    add_word("min-region-size", U1, 2, OFFSET(Utype, min_region_size));
+    add_word_f("area-radius", U1, 2, OFFSET(Utype, arearadius));
+    add_word_f("nuke-hit", P0, 1, OFFSET(Period, nukehit));
+    add_word_f("self-destruct", U1, 2, OFFSET(Utype, selfdestruct));
+    add_word_f("combat-time", U1, 2, OFFSET(Utype, hittime));
+    add_word_f("counterattack", P0, 1, OFFSET(Period, counterattack));
+    add_word_f("capturemoves", P0, 1, OFFSET(Period, capturemoves));
+    add_word_f("capture", U2, 3, VOFFSET(Utype, capture));
+    add_word_f("guard", U2, 3, VOFFSET(Utype, guard));
+    add_word_f("protect", U2, 3, VOFFSET(Utype, protect));
+    add_word_f("changes-side", U1, 2, OFFSET(Utype, changeside));
+    add_word_f("retreat", U1, 2, OFFSET(Utype, retreat));
+    add_word_f("hits-with", U2, 3, VOFFSET(Utype, hitswith));
+    add_word_f("hit-by", U2, 3, VOFFSET(Utype, hitby));
+    add_word_f("destroy-message", S1, 2, OFFSET(Utype, destroymsg));
+    add_word("clear-side-names", FN, 0, (DictCode)clear_side_names);
+    add_word("clear-unit-names", FN, 0, (DictCode)clear_unit_names);
+    add_word("sname", FN, 1, (DictCode)add_side_name);
+    add_word("uname", FN, 1, (DictCode)add_unit_name);
+    add_word("begin{notes}", FN, 0, (DictCode)begin_notes);
+    add_word("print", FN, 0, (DictCode)print_stack);
+    add_word_f("attack-worth", U1, 2, OFFSET(Utype, attack_worth));
+    add_word_f("defense-worth", U1, 2, OFFSET(Utype, defense_worth));
+    add_word_f("explore-worth", U1, 2, OFFSET(Utype, explore_worth));
+    add_word_f("min-region-size", U1, 2, OFFSET(Utype, min_region_size));
     add_word("end", FN, 0, NULL);
     mustbenew = TRUE;
 }

@@ -43,9 +43,7 @@ void print_unames();
 /* period description, which is almost certainly a mapfile header. */
 /* Any argument will enable debugging prints in the period reader. */
 
-int main(argc, argv)
-int argc;
-char *argv[];
+int main(int argc, char *argv[])
 {
     char dummy[BUFSIZE];
 
