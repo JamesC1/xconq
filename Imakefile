@@ -192,7 +192,7 @@ clean::
 
 install:: ./lib
 	MakeDir($(XCONQLIB))
-	for i in `ls lib`; do (set -x; \	
+	for i in `ls lib`; do (set -x; \
 		$(INSTALL) -c $(INSTDATFLAGS) ./lib/$$i $(XCONQLIB)); done
 
 
