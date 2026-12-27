@@ -118,6 +118,8 @@ EXTRA_DEFINES = -DXCONQLIB=\"$(XCONQLIB)\" -DXAPPLRESDIR=\"$(XAPPLRESDIR)\" \
 ## Additional make suffixes supported by this file
 .SUFFIXES: $(SUFFIXES) .ms .doc .per
 
+CFLAGS = --std=c23 -ggdb
+
 
 ## ******* THE MAIN PROGRAM ***********************
 
